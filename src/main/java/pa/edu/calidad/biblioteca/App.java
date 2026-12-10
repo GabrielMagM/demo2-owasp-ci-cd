@@ -30,6 +30,7 @@ public class App {
         catalogo.add(new Libro("Cien años de soledad", "Gabriel García Márquez", 1967));
         catalogo.add(new Libro("Clean Code", "Robert C. Martin", 2008));
         catalogo.add(new Libro("El Principito", "Antoine de Saint-Exupéry", 1943));
+        catalogo.add(new Libro("Don Quijote de la Mancha", "Miguel de Cervantes", 1605));
 
         for (Libro libro : catalogo) {
             LOG.info("Libro registrado: {}", libro.titulo());
