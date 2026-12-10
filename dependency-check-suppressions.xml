@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Archivo de supresiones de OWASP Dependency-Check.
+
+  Sirve para documentar FALSOS POSITIVOS: hallazgos que la herramienta reporta
+  pero que, después de revisarlos, el equipo confirma que no aplican.
+  Cada supresión debe llevar una nota explicando POR QUÉ se suprime.
+
+  Está vacío a propósito: en la demo NO suprimimos nada, porque las
+  vulnerabilidades de Log4j y Commons Text son reales.
+
+  Ejemplo de cómo se vería una supresión (no lo activen en la demo):
+
+  <suppress>
+    <notes>Falso positivo: el CPE asocia esta librería con otro producto.</notes>
+    <packageUrl regex="true">^pkg:maven/com\.ejemplo/libreria@.*$</packageUrl>
+    <cve>CVE-0000-00000</cve>
+  </suppress>
+-->
+<suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+</suppressions>

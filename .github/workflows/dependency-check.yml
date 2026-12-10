@@ -1,0 +1,100 @@
+# ==============================================================
+#  DEMO 2 - OWASP Dependency-Check dentro de un pipeline CI/CD
+#  Herramienta de CI/CD: GitHub Actions
+#  Cada vez que alguien hace push, GitHub revisa las librerías
+#  del proyecto. Si hay vulnerabilidades con CVSS >= 7, el
+#  pipeline falla (X roja) y devuelve el reporte HTML.
+# ==============================================================
+name: OWASP Dependency-Check
+
+# ¿Cuándo se ejecuta el pipeline?
+on:
+  push:
+    branches: [ main ]      # cada push a la rama main
+  pull_request:             # cada pull request
+  workflow_dispatch:        # botón "Run workflow" para correrlo a mano
+
+jobs:
+  dependency-check:
+    name: Analizar dependencias
+    runs-on: ubuntu-latest  # máquina virtual Linux que presta GitHub
+
+    # La API Key se lee del "Secret" del repositorio; nunca se escribe en el código.
+    env:
+      NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+
+    steps:
+      # 1. Descargar el código del repositorio en la máquina virtual.
+      - name: 1. Descargar el código
+        uses: actions/checkout@v7
+
+      # 2. Instalar Java 21 (Maven ya viene instalado en la máquina).
+      #    cache: maven guarda las librerías descargadas para la próxima vez.
+      - name: 2. Instalar Java 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      # 3. Recuperar la base de datos de la NVD guardada en una ejecución anterior.
+      #    La primera vez no hay nada y se descarga completa (~12 min);
+      #    las siguientes solo baja lo nuevo (1-2 min).
+      - name: 3. Fecha de hoy (para la caché)
+        id: fecha
+        run: echo "hoy=$(date +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+
+      - name: 3. Recuperar base de datos NVD de la caché
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.m2/repository/org/owasp/dependency-check-data
+          key: nvd-${{ steps.fecha.outputs.hoy }}
+          restore-keys: nvd-
+
+      # 4. Actualizar la base de datos de vulnerabilidades (sin analizar todavía).
+      - name: 4. Actualizar base de datos NVD
+        run: mvn -B dependency-check:update-only
+
+      # 5. Guardar la base actualizada en la caché.
+      #    Se hace ANTES del análisis porque el análisis va a fallar a propósito
+      #    y GitHub no guarda caché de pasos posteriores a un fallo.
+      - name: 5. Guardar base de datos NVD en la caché
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.m2/repository/org/owasp/dependency-check-data
+          key: nvd-${{ steps.fecha.outputs.hoy }}
+
+      # 6. EL ANÁLISIS: compila el proyecto. Dependency-Check está en la fase
+      #    validate del pom.xml, así que corre primero. Si encuentra CVSS >= 7,
+      #    este paso falla y el pipeline queda en rojo.
+      - name: 6. OWASP Dependency-Check
+        run: mvn -B package "-Dnvd.actualizar=false"
+
+      # 7. Tabla resumen en la página de la ejecución (se ejecuta aunque falle el paso 6).
+      - name: 7. Resumen de vulnerabilidades
+        if: always()
+        run: |
+          REPORTE=target/dependency-check-report.json
+          if [ ! -f "$REPORTE" ]; then
+            echo "No se generó el reporte." >> "$GITHUB_STEP_SUMMARY"; exit 0
+          fi
+          {
+            echo "## Resultado de OWASP Dependency-Check"
+            echo ""
+            echo "| Librería | Cantidad de CVE | CVSS más alto |"
+            echo "|---|---|---|"
+            jq -r '.dependencies[] | select(.vulnerabilities)
+                   | "| \(.fileName) | \(.vulnerabilities | length) | \([.vulnerabilities[] | (.cvssv3.baseScore // .cvssv2.score // 0)] | max) |"' "$REPORTE"
+            echo ""
+            echo "Descarga el reporte HTML completo en la sección **Artifacts** de esta ejecución."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # 8. Devolver el reporte HTML y JSON como archivo descargable (Artifacts).
+      - name: 8. Publicar reporte
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reporte-dependency-check
+          path: |
+            target/dependency-check-report.html
+            target/dependency-check-report.json

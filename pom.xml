@@ -1,0 +1,181 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  DEMO 1 - OWASP Dependency-Check integrado en el proyecto
+  =========================================================
+  El plugin de Dependency-Check está "enganchado" a la fase VALIDATE de Maven,
+  que es la PRIMERA fase de cualquier ejecución. Por eso, cada vez que alguien
+  compila o corre el proyecto (mvn compile, mvn package, mvn compile exec:java),
+  primero se revisan las dependencias. Si hay una vulnerabilidad con CVSS >= 7,
+  el proyecto NO se compila ni se ejecuta.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>pa.edu.calidad</groupId>
+  <artifactId>gestor-biblioteca</artifactId>
+  <version>1.0.0</version>
+  <name>Gestor de Biblioteca (Demo OWASP Dependency-Check)</name>
+
+  <properties>
+    <maven.compiler.release>17</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+
+    <!-- Versiones de las librerías. A propósito usamos 10 versiones VULNERABLES. -->
+    <log4j.version>2.14.1</log4j.version>                         <!-- Log4Shell, CVE-2021-44228 (10.0) -->
+    <commons-text.version>1.9</commons-text.version>              <!-- Text4Shell, CVE-2022-42889 (9.8) -->
+    <jackson.version>2.9.8</jackson.version>                      <!-- Deserialización, CVE-2019-12384 y otros -->
+    <spring.version>5.3.17</spring.version>                       <!-- Spring4Shell, CVE-2022-22965 (9.8) -->
+    <commons-collections.version>3.2.1</commons-collections.version> <!-- Deserialización, CVE-2015-7501 -->
+    <snakeyaml.version>1.30</snakeyaml.version>                   <!-- CVE-2022-1471 (9.8) -->
+    <h2.version>1.4.197</h2.version>                              <!-- Consola H2, CVE-2021-42392 (9.8) -->
+    <xstream.version>1.4.17</xstream.version>                     <!-- CVE-2021-39144 y otros -->
+    <commons-fileupload.version>1.3.1</commons-fileupload.version> <!-- CVE-2016-1000031 (9.8) -->
+    <postgresql.version>42.2.24</postgresql.version>              <!-- Inyección SQL, CVE-2024-1597 (9.8) -->
+
+    <!-- true = actualiza la base de la NVD antes de analizar.
+         En la presentación usen -Dnvd.actualizar=false para que sea instantáneo
+         y no dependa del internet del salón (usa la base ya descargada). -->
+    <nvd.actualizar>true</nvd.actualizar>
+
+    <!-- Versión del plugin. Verifiquen la más reciente en:
+         https://central.sonatype.com/artifact/org.owasp/dependency-check-maven -->
+    <dependency-check.version>13.0.0</dependency-check.version>
+
+    <!-- Umbral: si alguna vulnerabilidad tiene CVSS >= 7 (alta o crítica), el build falla. -->
+    <umbral.cvss>7</umbral.cvss>
+  </properties>
+
+  <dependencies>
+    <dependency>
+      <groupId>org.apache.logging.log4j</groupId>
+      <artifactId>log4j-core</artifactId>
+      <version>${log4j.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.commons</groupId>
+      <artifactId>commons-text</artifactId>
+      <version>${commons-text.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+      <version>${jackson.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework</groupId>
+      <artifactId>spring-core</artifactId>
+      <version>${spring.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>commons-collections</groupId>
+      <artifactId>commons-collections</artifactId>
+      <version>${commons-collections.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.yaml</groupId>
+      <artifactId>snakeyaml</artifactId>
+      <version>${snakeyaml.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.h2database</groupId>
+      <artifactId>h2</artifactId>
+      <version>${h2.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.thoughtworks.xstream</groupId>
+      <artifactId>xstream</artifactId>
+      <version>${xstream.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>commons-fileupload</groupId>
+      <artifactId>commons-fileupload</artifactId>
+      <version>${commons-fileupload.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.postgresql</groupId>
+      <artifactId>postgresql</artifactId>
+      <version>${postgresql.version}</version>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <!-- ===== OWASP Dependency-Check ===== -->
+      <plugin>
+        <groupId>org.owasp</groupId>
+        <artifactId>dependency-check-maven</artifactId>
+        <version>${dependency-check.version}</version>
+        <configuration>
+          <!-- Lee la API Key de la NVD desde la variable de entorno NVD_API_KEY
+               (así la clave nunca queda escrita en el código). -->
+          <nvdApiKey>${env.NVD_API_KEY}</nvdApiKey>
+
+          <!-- Reutiliza la base de datos descargada durante 24 h (la demo va más rápido). -->
+          <nvdValidForHours>24</nvdValidForHours>
+
+          <!-- Permite apagar la actualización en la demo: -Dnvd.actualizar=false -->
+          <autoUpdate>${nvd.actualizar}</autoUpdate>
+
+          <!-- Detener el build si hay vulnerabilidades altas o críticas. -->
+          <failBuildOnCVSS>${umbral.cvss}</failBuildOnCVSS>
+
+          <!-- Reportes que se generan en la carpeta target/ -->
+          <formats>
+            <format>HTML</format>
+            <format>JSON</format>
+          </formats>
+
+          <!-- OSS Index ahora exige credenciales propias; lo desactivamos para la demo. -->
+          <ossIndexAnalyzerEnabled>false</ossIndexAnalyzerEnabled>
+
+          <!-- Archivo para documentar falsos positivos (ver dependency-check-suppressions.xml). -->
+          <suppressionFiles>
+            <suppressionFile>${project.basedir}/dependency-check-suppressions.xml</suppressionFile>
+          </suppressionFiles>
+        </configuration>
+        <executions>
+          <execution>
+            <id>revisar-dependencias</id>
+            <!-- Fase validate = se ejecuta ANTES de compilar o correr el programa. -->
+            <phase>validate</phase>
+            <goals>
+              <goal>check</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+
+      <!-- Permite correr la aplicación con: mvn compile exec:java -->
+      <plugin>
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>exec-maven-plugin</artifactId>
+        <version>3.5.0</version>
+        <configuration>
+          <mainClass>pa.edu.calidad.biblioteca.App</mainClass>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+
+  <profiles>
+    <!-- Perfil "seguro": mismas librerías, pero en versiones corregidas.
+         Se activa con:  mvn compile exec:java -Pseguro -->
+    <profile>
+      <id>seguro</id>
+      <properties>
+        <log4j.version>2.26.1</log4j.version>
+        <commons-text.version>1.15.0</commons-text.version>
+        <jackson.version>2.23.0</jackson.version>
+        <spring.version>7.0.11</spring.version>
+        <commons-collections.version>3.2.2</commons-collections.version>
+        <snakeyaml.version>2.7</snakeyaml.version>
+        <h2.version>2.5.252</h2.version>
+        <xstream.version>1.4.21</xstream.version>
+        <commons-fileupload.version>1.6.0</commons-fileupload.version>
+        <postgresql.version>42.7.15</postgresql.version>
+      </properties>
+    </profile>
+  </profiles>
+</project>
